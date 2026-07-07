@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Universal File Renamer (Multi-File Individual & Progress Bar)</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 700px;
+        }
+        h2 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 8px;
+            color: #555;
+        }
+        input[type="file"] {
+            width: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 14px;
+            background: #fafafa;
+        }
+        .file-list-container {
+            margin-top: 20px;
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 10px;
+            background: #fff;
+            display: none;
+        }
+        .file-item {
+            display: flex;
+            flex-direction: column;
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+        }
+        .file-item:last-child {
+            border-bottom: none;
+        }
+        .file-info {
+            font-size: 13px;
+            color: #666;
+            margin-bottom: 5px;
+            word-break: break-all;
+        }
+        .file-input-group {
+            display: flex;
+            align-items: center;
+        }
+        .file-input-group input[type="text"] {
+            flex: 1;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .ext-label {
+            margin-left: 8px;
+            font-size: 14px;
+            color: #444;
+            font-weight: bold;
+            min-width: 50px;
+        }
+        button {
+            width: 100%;
+            padding: 14px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+            margin-top: 20px;
+        }
+        button:hover {
+            background-color: #218838;
+        }
+        button:disabled {
+            background-color: #6c757d;
+            cursor: not-allowed;
+        }
+        /* Progress Bar Styling */
+        .progress-container {
+            margin-top: 20px;
+            display: none;
+        }
+        .progress-bar-bg {
+            width: 100%;
+            background-color: #e9ecef;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        .progress-bar {
+            width: 0%;
+            height: 20px;
+            background-color: #007bff;
+            text-align: center;
+            line-height: 20px;
+            color: white;
+            font-size: 12px;
+            font-weight: bold;
+            transition: width 0.1s ease;
+        }
+        #status {
+            margin-top: 15px;
+            padding: 10px;
+            border-radius: 4px;
+            display: none;
+            text-align: center;
+            font-weight: bold;
+        }
+        .success { background-color: #d4edda; color: #155724; }
+        .warning { background-color: #fff3cd; color: #856404; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Multi-File Renamer (Max 20 Files)</h2>
+    
+    <div class="form-group">
+        <label for="fileInput">1. Pilih File (Maksimal 20 file):</label>
+        <input type="file" id="fileInput" multiple onchange="handleFileSelection()">
+        <div id="fileCountWarning" class="warning" style="display:none; margin-top:10px; padding:8px; font-size:13px;"></div>
+    </div>
+
+    <div class="form-group">
+        <label id="listLabel" style="display: none;">2. Masukkan Nama Baru untuk Masing-masing File:</label>
+        <div class="file-list-container" id="fileListContainer"></div>
+    </div>
+
+    <button id="downloadBtn" onclick="renameAndDownload()" disabled>3. Rename & Download Semua</button>
+
+    <div class="progress-container" id="progressContainer">
+        <label id="progressLabel" style="font-size: 13px; color: #555; margin-bottom: 5px; display: block;">Memproses unduhan...</label>
+        <div class="progress-bar-bg">
+            <div class="progress-bar" id="progressBar">0%</div>
+        </div>
+    </div>
+
+    <div id="status"></div>
+</div>
+
+<script>
+let selectedFiles = [];
+
+function handleFileSelection() {
+    const fileInput = document.getElementById('fileInput');
+    const container = document.getElementById('fileListContainer');
+    const listLabel = document.getElementById('listLabel');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const warningDiv = document.getElementById('fileCountWarning');
+    const statusDiv = document.getElementById('status');
+    const progressContainer = document.getElementById('progressContainer');
+
+    // Reset view setiap kali pilih file baru
+    container.innerHTML = '';
+    container.style.display = 'none';
+    listLabel.style.display = 'none';
+    downloadBtn.disabled = true;
+    warningDiv.style.display = 'none';
+    statusDiv.style.display = 'none';
+    progressContainer.style.display = 'none';
+
+    let files = Array.from(fileInput.files);
+    
+    if (files.length === 0) {
+        return;
+    }
+
+    // Proteksi Batasan Maksimal 20 File
+    if (files.length > 20) {
+        warningDiv.innerText = `⚠️ Anda memilih ${files.length} file. Hanya 20 file pertama yang akan dimasukkan ke sistem.`;
+        warningDiv.style.display = 'block';
+        files = files.slice(0, 20); // Potong array hanya sampai indeks ke-20
+    }
+
+    selectedFiles = files;
+    listLabel.style.display = 'block';
+    container.style.display = 'block';
+    downloadBtn.disabled = false;
+
+    // Render input field kustom untuk masing-masing file
+    files.forEach((file, index) => {
+        const dotIndex = file.name.lastIndexOf('.');
+        const baseName = dotIndex !== -1 ? file.name.substring(0, dotIndex) : file.name;
+        const extension = dotIndex !== -1 ? file.name.substring(dotIndex) : '';
+
+        const fileItem = document.createElement('div');
+        fileItem.className = 'file-item';
+
+        fileItem.innerHTML = `
+            <div class="file-info"><strong>File ${index + 1}:</strong> ${file.name} (${formatBytes(file.size)})</div>
+            <div class="file-input-group">
+                <input type="text" id="nameInput_${index}" value="${baseName}" placeholder="Nama baru tanpa batas karakter...">
+                <span class="ext-label">${extension}</span>
+            </div>
+        `;
+        container.appendChild(fileItem);
+    });
+}
+
+function formatBytes(bytes, decimals = 2) {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const dm = decimals < 0 ? 0 : decimals;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+}
+
+// Fungsi jeda/delay agar progress bar bergerak secara visual dengan mulus
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function renameAndDownload() {
+    const downloadBtn = document.getElementById('downloadBtn');
+    const progressContainer = document.getElementById('progressContainer');
+    const progressBar = document.getElementById('progressBar');
+    const progressLabel = document.getElementById('progressLabel');
+    const statusDiv = document.getElementById('status');
+
+    downloadBtn.disabled = true;
+    statusDiv.style.display = 'none';
+    progressContainer.style.display = 'block';
+    
+    const totalFiles = selectedFiles.length;
+
+    for (let i = 0; i < totalFiles; i++) {
+        const originalFile = selectedFiles[i];
+        const inputElement = document.getElementById(`nameInput_${i}`);
+        let newBaseName = inputElement.value.trim();
+
+        // Jika user mengosongkan input, gunakan nama aslinya kembali
+        if (!newBaseName) {
+            const dotIndex = originalFile.name.lastIndexOf('.');
+            newBaseName = dotIndex !== -1 ? originalFile.name.substring(0, dotIndex) : originalFile.name;
+        }
+
+        const dotIndex = originalFile.name.lastIndexOf('.');
+        const extension = dotIndex !== -1 ? originalFile.name.substring(dotIndex) : '';
+        const finalName = `${newBaseName}${extension}`;
+
+        // Mengubah text status di atas progress bar
+        progressLabel.innerText = `Mengunduh (${i + 1}/${totalFiles}): ${finalName}`;
+
+        // Mengubah nama file dengan Blob memori lokal browser
+        const blob = new Blob([originalFile], { type: originalFile.type });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = finalName;
+
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        // Memberikan sedikit waktu tunggu (300ms) agar mata pengguna bisa melihat progress bar berjalan
+        await sleep(300); 
+
+        // Update hitungan persentase progress bar
+        const percentComplete = Math.round(((i + 1) / totalFiles) * 100);
+        progressBar.style.width = percentComplete + '%';
+        progressBar.innerText = percentComplete + '%';
+    }
+
+    // Selesai mendownload semua file
+    progressLabel.innerText = 'Semua file berhasil diproses!';
+    statusDiv.className = "status success";
+    statusDiv.style.display = "block";
+    statusDiv.innerText = `Berhasil merename dan mengunduh ${totalFiles} file secara instan!`;
+    downloadBtn.disabled = false;
+}
+</script>
+
+</body>
+</html>
